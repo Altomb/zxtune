@@ -257,8 +257,8 @@ namespace Module::AHX
       : Parse(std::move(parse))
     {}
 
-    FactoryResult CreateModule(const Parameters::Accessor& /*params*/, const Binary::Container& rawData,
-                               Parameters::Container::Ptr properties) const override
+    Module::FactoryResult CreateModule(Parameters::Accessor::Ptr /*params*/, const Binary::Container& rawData,
+                                       Parameters::Container::Ptr properties) const override
     {
       try
       {

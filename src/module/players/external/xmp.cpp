@@ -275,7 +275,7 @@ namespace Module::Xmp
       : Loader(loader)
     {}
 
-    Module::Holder::Ptr CreateModule(const Parameters::Accessor& /*params*/,
+    Module::Holder::Ptr CreateModule(Parameters::Accessor::Ptr /*params*/,
                                      const Formats::Chiptune::Container& container,
                                      Parameters::Container::Ptr properties) const override
     {
