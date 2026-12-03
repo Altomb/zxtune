@@ -64,11 +64,22 @@ public final class AsyncScanner {
 
     @Nullable
     final VfsFile getNextFile() {
-      return delegate.get().getNextFile();
+      final Callback cb = delegate.get();
+      if (cb == null) {
+        throw new OperationCanceledException("Abandoned callback");
+      }
+      return cb.getNextFile();
     }
 
     final void onItem(PlayableItem item) {
-      while (Callback.Reply.RETRY == delegate.get().onItem(item)) {
+      for (;;) {
+        final Callback cb = delegate.get();
+        if (cb == null) {
+          throw new OperationCanceledException("Abandoned callback");
+        }
+        if (Callback.Reply.RETRY != cb.onItem(item)) {
+          break;
+        }
         waitOrStop();
       }
     }
@@ -78,6 +89,7 @@ public final class AsyncScanner {
       if (scansDone.get() - id > MAX_SESSIONS_ALIVE) {
         delegate.clear();
         Log.d(TAG, "Force callback reset");
+        throw new OperationCanceledException("Abandoned callback");
       } else {
         SystemClock.sleep(500);
       }
