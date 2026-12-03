@@ -11,8 +11,9 @@
 #pragma once
 
 #include "binary/container.h"
+#include "core/data_location.h"
 #include "module/holder.h"
-#include "parameters/container.h"
+#include "parameters/accessor.h"
 
 #include "string_view.h"
 
@@ -21,26 +22,33 @@ namespace Log
   class ProgressCallback;
 }
 
-namespace ZXTune
-{
-  class DataLocation;
-  class Plugin;
-}  // namespace ZXTune
-
 //! @brief Global library namespace
 namespace Module
 {
-  class DetectCallback
+  class OverridesProvider
+  {
+  public:
+    virtual ~OverridesProvider() = default;
+
+    //! @return optional view over custom per-Holder properties and options
+    virtual Parameters::Accessor::Ptr GetModuleOverrides(StringView subpath) const = 0;
+  };
+
+  class DetectCallback : public OverridesProvider
   {
   public:
     virtual ~DetectCallback() = default;
 
-    virtual Parameters::Container::Ptr CreateInitialProperties(StringView subpath) const = 0;
+    Parameters::Accessor::Ptr GetModuleOverrides(StringView /*subpath*/) const override
+    {
+      return {};
+    }
+
     //! @brief Process module
-    virtual void ProcessModule(const ZXTune::DataLocation& location, const ZXTune::Plugin& decoder,
-                               Module::Holder::Ptr holder) = 0;
+    //! @param location Location with data limited to detected module's container and the module
+    //!                 type as the last plugins chain element
+    virtual void ProcessModule(const ZXTune::ModuleLocation& location, Module::Holder::Ptr holder) = 0;
     virtual void ProcessUnknownData(const ZXTune::DataLocation& /*location*/){};
-    //! @brief Logging callback
     virtual Log::ProgressCallback* GetProgress() const = 0;
   };
 }  // namespace Module

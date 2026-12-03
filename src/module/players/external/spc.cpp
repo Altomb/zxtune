@@ -10,6 +10,7 @@
 
 #include "module/players/external/spc.h"
 
+#include "core/plugins/parameters.h"
 #include "formats/chiptune/emulation/spc.h"
 #include "module/players/duration.h"
 #include "module/players/platforms.h"
@@ -18,7 +19,6 @@
 
 #include "binary/container_factories.h"
 #include "core/parameters.h"
-#include "core/plugins/parameters.h"
 #include "debug/log.h"
 #include "math/numeric.h"
 #include "module/holder.h"
@@ -280,16 +280,15 @@ namespace Module::SPC
   class Factory : public Module::Factory
   {
   public:
-    Holder::Ptr CreateModule(const Parameters::Accessor& params, const Binary::Container& rawData,
-                             Parameters::Container::Ptr properties) const override
+    Module::FactoryResult CreateModule(Parameters::Accessor::Ptr params, const Binary::Container& rawData,
+                                       Parameters::Container::Ptr properties) const override
     {
       try
       {
         PropertiesHelper props(*properties);
         DataBuilder dataBuilder(props);
-        if (const auto container = Formats::Chiptune::SPC::Parse(rawData, dataBuilder))
+        if (auto container = Formats::Chiptune::SPC::Parse(rawData, dataBuilder))
         {
-          props.SetSource(*container);
           props.SetPlatform(Platforms::SUPER_NINTENDO_ENTERTAINMENT_SYSTEM);
           // As in GME
           props.SetChannels("DSP", ::SNES_SPC::voice_count);
@@ -297,11 +296,11 @@ namespace Module::SPC
           auto duration = dataBuilder.GetDuration();
           if (!duration.Get())
           {
-            duration = GetDefaultDuration(params);
+            duration = GetDefaultDuration(*params);
           }
           auto tune = MakePtr<Model>(*container, duration);
 
-          return MakePtr<Holder>(std::move(tune), std::move(properties));
+          return {MakePtr<Holder>(std::move(tune), std::move(properties)), std::move(container)};
         }
       }
       catch (const std::exception& e)

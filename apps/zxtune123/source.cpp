@@ -20,12 +20,10 @@
 #include "core/additional_files_resolve.h"
 #include "core/data_location.h"
 #include "core/parameters.h"
-#include "core/plugin.h"
 #include "core/plugin_attrs.h"
 #include "core/service.h"
 #include "io/api.h"
 #include "parameters/merged_accessor.h"
-#include "parameters/merged_container.h"
 #include "platform/application.h"
 #include "strings/array.h"
 #include "time/elapsed.h"
@@ -143,18 +141,16 @@ namespace
       , ProgressCallback(showLogs ? new ProgressCallbackImpl() : nullptr)
     {}
 
-    Parameters::Container::Ptr CreateInitialProperties(StringView subpath) const override
+    Parameters::Accessor::Ptr GetModuleOverrides(StringView subpath) const override
     {
       auto subId = Id->WithSubpath(subpath);
       auto pathProperties = Module::CreatePathProperties(std::move(subId));
-      return Parameters::CreateMergedContainer(Parameters::CreateMergedAccessor(std::move(pathProperties), Params),
-                                               Parameters::Container::Create());
+      return Parameters::CreateMergedAccessor(std::move(pathProperties), Params);
     }
 
-    void ProcessModule(const ZXTune::DataLocation& location, const ZXTune::Plugin& /*decoder*/,
-                       Module::Holder::Ptr holder) override
+    void ProcessModule(const ZXTune::ModuleLocation& location, Module::Holder::Ptr holder) override
     {
-      if (location.GetPath()->Empty())
+      if (location.Path.Empty())
       {
         if (const auto* const files = dynamic_cast<const Module::AdditionalFiles*>(holder.get()))
         {
@@ -162,13 +158,13 @@ namespace
           Module::ResolveAdditionalFiles(source, *files);
         }
       }
-      Callback.ProcessItem(location.GetData(), std::move(holder));
+      Callback.ProcessItem(location.Data, std::move(holder));
     }
 
     void ProcessUnknownData(const ZXTune::DataLocation& location) override
     {
-      const auto subId = Id->WithSubpath(location.GetPath()->AsString());
-      Callback.ProcessUnknownData(subId->Full(), location.GetPluginsChain()->AsString(), location.GetData());
+      const auto subId = Id->WithSubpath(location.Path.AsString());
+      Callback.ProcessUnknownData(subId->Full(), location.Plugins.AsString(), location.Data);
     }
 
     Log::ProgressCallback* GetProgress() const override
@@ -258,14 +254,15 @@ namespace
         DetectCallback detectCallback(Params, id, callback, ShowProgress);
         auto data = IO::OpenData(id->Path(), *Params, Log::ProgressCallback::Stub());
 
-        const String subpath = id->Subpath();
+        const auto subpath = id->Subpath();
         if (subpath.empty())
         {
           Service->DetectModules(std::move(data), detectCallback);
         }
         else
         {
-          Service->OpenModule(std::move(data), subpath, detectCallback);
+          auto result = Service->OpenModule(std::move(data), subpath, &detectCallback);
+          detectCallback.ProcessModule(result.second, std::move(result.first));
         }
       }
       catch (const Error& e)

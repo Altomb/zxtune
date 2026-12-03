@@ -68,37 +68,34 @@ namespace ZXTune
       return Decoder->GetFormat();
     }
 
-    Analysis::Result::Ptr Detect(const Parameters::Accessor& params, DataLocation::Ptr inputData,
+    Analysis::Result::Ptr Detect(Parameters::Accessor::Ptr params, const DataLocation& input,
                                  ArchiveCallback& callback) const override
     {
-      auto rawData = inputData->GetData();
-      if (auto subData = Decoder->Decode(*rawData))
+      if (auto subData = Decoder->Decode(*input.Data))
       {
         const auto packedSize = subData->PackedSize();
         auto subPath = EncodeArchivePluginToPath(Identifier);
-        auto subLocation = CreateNestedLocation(std::move(inputData), std::move(subData), Identifier, subPath);
+        auto subLocation = CreateNestedLocation(input, std::move(subData), Identifier, subPath);
         callback.ProcessData(std::move(subLocation));
         return Analysis::CreateMatchedResult(packedSize);
       }
-      auto format = Decoder->GetFormat();
-      return ZXTune::CreateUnmatchedResult(params, std::move(format), std::move(rawData));
+      return ZXTune::CreateUnmatchedResult(*params, Decoder->GetFormat(), input.Data);
     }
 
-    DataLocation::Ptr TryOpen(const Parameters::Accessor& /*params*/, DataLocation::Ptr inputData,
-                              const Analysis::Path& pathToOpen) const override
+    std::optional<DataLocation> TryOpen(const Parameters::Accessor& /*params*/, const DataLocation& input,
+                                        const Subpath& pathToOpen) const override
     {
-      const auto& pathComponent = pathToOpen.Elements().front();
+      const auto pathComponent = pathToOpen.Front();
       const auto pluginId = DecodeArchivePluginFromPathComponent(pathComponent);
       if (pluginId != Identifier)
       {
         return {};
       }
-      const auto rawData = inputData->GetData();
-      if (auto subData = Decoder->Decode(*rawData))
+      if (auto subData = Decoder->Decode(*input.Data))
       {
-        return CreateNestedLocation(std::move(inputData), std::move(subData), Identifier, pathComponent);
+        return CreateNestedLocation(input, std::move(subData), Identifier, pathComponent);
       }
-      return {};
+      return std::nullopt;
     }
 
   private:

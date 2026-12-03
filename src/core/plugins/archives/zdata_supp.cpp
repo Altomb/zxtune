@@ -212,15 +212,15 @@ namespace ZXTune::Zdata
 
 namespace ZXTune
 {
-  DataLocation::Ptr BuildZdataContainer(Binary::View input)
+  DataLocation BuildZdataContainer(Binary::View input)
   {
     const auto packed = Binary::Compression::Zlib::Compress(input);
     const auto header = Zdata::MakeHeader(input, packed->Size());
     Binary::DataBuilder builder;
     Zdata::Encode(Binary::View(header), builder);
     Zdata::Encode(*packed, builder);
-    return CreateLocation(builder.CaptureResult(), String{Zdata::ID},
-                          Strings::PrefixedIndex::Create(Zdata::PLUGIN_PREFIX, header.Crc).ToString());
+    const auto path = Strings::PrefixedIndex::Create(Zdata::PLUGIN_PREFIX, header.Crc).ToString();
+    return CreateLocation(builder.CaptureResult(), path, Zdata::ID);
   }
 }  // namespace ZXTune
 
@@ -251,26 +251,25 @@ namespace ZXTune::Zdata
       return {};
     }
 
-    Analysis::Result::Ptr Detect(const Parameters::Accessor& /*params*/, DataLocation::Ptr input,
+    Analysis::Result::Ptr Detect(Parameters::Accessor::Ptr /*params*/, const DataLocation& input,
                                  ArchiveCallback& /*callback*/) const override
     {
-      return Analysis::CreateUnmatchedResult(input->GetData()->Size());
+      return Analysis::CreateUnmatchedResult(input.Data->Size());
     }
 
-    DataLocation::Ptr TryOpen(const Parameters::Accessor& /*params*/, DataLocation::Ptr location,
-                              const Analysis::Path& inPath) const override
+    std::optional<DataLocation> TryOpen(const Parameters::Accessor& /*params*/, const DataLocation& location,
+                                        const Subpath& inPath) const override
     {
-      const auto& pathComp = inPath.Elements().front();
+      const auto pathComp = inPath.Front();
       const auto pathIndex = Strings::PrefixedIndex::Parse(PLUGIN_PREFIX, pathComp);
       if (pathIndex.IsValid())
       {
-        const auto rawData = location->GetData();
-        if (auto decoded = Zdata::Decode(*rawData, Zdata::Marker(static_cast<uint32_t>(pathIndex.GetIndex()))))
+        if (auto decoded = Zdata::Decode(*location.Data, Zdata::Marker(static_cast<uint32_t>(pathIndex.GetIndex()))))
         {
-          return CreateNestedLocation(std::move(location), std::move(decoded), ID, pathComp);
+          return CreateNestedLocation(location, std::move(decoded), ID, pathComp);
         }
       }
-      return {};
+      return std::nullopt;
     }
   };
 }  // namespace ZXTune::Zdata
