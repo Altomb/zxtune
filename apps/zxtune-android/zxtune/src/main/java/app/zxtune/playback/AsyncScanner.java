@@ -128,7 +128,7 @@ public final class AsyncScanner {
             Log.d(TAG, "Worker(%h): finished", this);
           } else {
             // Abnormal exit never reaches the queue limiter; unblock the consumer explicitly
-            cb.onScanFailed();
+            callback.onScanFailed();
             Log.d(TAG, "Worker(%h): dead", this);
           }
         }
