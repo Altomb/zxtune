@@ -499,8 +499,10 @@ namespace Module::MPT
   public:
     using Ptr = Module::Holder::Ptr;
 
-    Holder(Information info, Binary::Container::Ptr data, uint_t subsong, Parameters::Accessor::Ptr props)
-      : Info(std::move(info))
+    Holder(std::shared_ptr<const openmpt::module_ext> track, Binary::Container::Ptr data, uint_t subsong,
+           Parameters::Accessor::Ptr props)
+      : Track(std::move(track))
+      , Loop(GetLoopInfo(*Track))
       , Data(std::move(data))
       , SubsongIndex(subsong)
       , Properties(std::move(props))
@@ -508,7 +510,7 @@ namespace Module::MPT
 
     Information GetModuleInformation() const override
     {
-      return Info;
+      return MakeInformation(*Track, Loop);
     }
 
     Parameters::Accessor::Ptr GetModuleProperties() const override
@@ -522,7 +524,8 @@ namespace Module::MPT
     }
 
   private:
-    const Information Info;
+    const std::shared_ptr<const openmpt::module_ext> Track;
+    const LoopInfo Loop;
     const Binary::Container::Ptr Data;
     const uint_t SubsongIndex;
     const Parameters::Accessor::Ptr Properties;
@@ -597,12 +600,10 @@ namespace Module::MPT
         {
           return {};
         }
-        const auto loop = GetLoopInfo(*track);
-        auto info = MakeInformation(*track, loop);
         PropertiesHelper props(*properties);
         FillMetadata(Id, subsong, *track, props);
         props.SetSupportedParameters(OpenMptParameters::ALL);
-        return MakePtr<Holder>(std::move(info), data.GetSubcontainer(0, data.Size()), subsong, std::move(properties));
+        return MakePtr<Holder>(std::move(track), data.GetSubcontainer(0, data.Size()), subsong, std::move(properties));
       }
       catch (const std::exception& e)
       {
