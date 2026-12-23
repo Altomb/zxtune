@@ -23,6 +23,9 @@ patches-*
 /variables.mak
 local.properties
 
+#agent planning
+/.agents/plans/
+
 #local signing keystore
 /make/android/keystore-local
 
