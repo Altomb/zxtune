@@ -2,15 +2,8 @@ package app.zxtune.playback;
 
 import android.net.Uri;
 import android.os.SystemClock;
-
 import androidx.annotation.Nullable;
 import androidx.core.os.OperationCanceledException;
-
-import java.lang.ref.WeakReference;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
-
 import app.zxtune.Log;
 import app.zxtune.TimeStamp;
 import app.zxtune.core.Identifier;
@@ -18,92 +11,93 @@ import app.zxtune.core.Module;
 import app.zxtune.core.ModuleAttributes;
 import app.zxtune.core.Scanner;
 import app.zxtune.fs.VfsFile;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AsyncScanner {
 
-  private static final String TAG = AsyncScanner.class.getName();
+    private static final String TAG = AsyncScanner.class.getName();
 
-  public interface Callback {
-    enum Reply {
-      RETRY,
-      CONTINUE,
+    public interface Callback {
+        enum Reply {
+            RETRY,
+            CONTINUE,
+        }
+
+        @Nullable
+        VfsFile getNextFile();
+
+        Reply onItem(PlayableItem item);
+
+        void onError(Identifier id, Exception e);
     }
 
-    @Nullable
-    VfsFile getNextFile();
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final AtomicInteger scansDone = new AtomicInteger(0);
 
-    Reply onItem(PlayableItem item);
+    private AsyncScanner() {}
 
-    void onError(Identifier id, Exception e);
+    // ! @return handle to scan session
+    static Object scan(Callback cb) {
+        Holder.INSTANCE.post(cb);
+        return cb; // use object itself
+    }
 
-    // Called when scanning is aborted abnormally, so consumers waiting for items don't block forever
-    void onScanFailed();
-  }
+    private class CallbackWrapper {
 
-  private final ExecutorService executor = Executors.newCachedThreadPool();
-  private final AtomicInteger scansDone = new AtomicInteger(0);
+        private final WeakReference<Callback> delegate;
+        private final int id;
 
-  private AsyncScanner() {
-  }
-
-  //! @return handle to scan session
-  static Object scan(Callback cb) {
-    Holder.INSTANCE.post(cb);
-    return cb;//use object itself
-  }
-
-  private class CallbackWrapper {
-
-    private final WeakReference<Callback> delegate;
-    private final int id;
+        CallbackWrapper(Callback cb) {
+            this.delegate = new WeakReference<>(cb);
+            this.id = scansDone.getAndIncrement();
+        }
 
     CallbackWrapper(Callback cb) {
       this.delegate = new WeakReference<>(cb);
       this.id = scansDone.getAndIncrement();
     }
 
-    @Nullable
-    final VfsFile getNextFile() {
-      final Callback cb = delegate.get();
-      if (cb == null) {
-        throw new OperationCanceledException("Abandoned callback");
-      }
-      return cb.getNextFile();
-    }
-
-    final void onItem(PlayableItem item) {
-      for (;;) {
-        final Callback cb = delegate.get();
-        if (cb == null) {
-          throw new OperationCanceledException("Abandoned callback");
+        @Nullable
+        final VfsFile getNextFile() {
+            return delegate.get().getNextFile();
         }
-        if (Callback.Reply.RETRY != cb.onItem(item)) {
-          break;
+
+      final void onItem(PlayableItem item) {
+          for (;;) {
+              final Callback cb = delegate.get();
+              if (cb == null) {
+                  throw new OperationCanceledException("Abandoned callback");
+              }
+              if (Callback.Reply.RETRY != cb.onItem(item)) {
+                  break;
+              }
+              waitOrStop();
+            }
         }
-        waitOrStop();
-      }
-    }
 
-    private void waitOrStop() {
-      final int MAX_SESSIONS_ALIVE = 5;
-      if (scansDone.get() - id > MAX_SESSIONS_ALIVE) {
-        delegate.clear();
-        Log.d(TAG, "Force callback reset");
-        throw new OperationCanceledException("Abandoned callback");
-      } else {
-        SystemClock.sleep(500);
-      }
-    }
+        private void waitOrStop() {
+            final int MAX_SESSIONS_ALIVE = 5;
+            if (scansDone.get() - id > MAX_SESSIONS_ALIVE) {
+                delegate.clear();
+                Log.d(TAG, "Force callback reset");
+            } else {
+                SystemClock.sleep(500);
+            }
+        }
 
-    final void onError(Identifier id, Exception e) {
-      final Callback cb = delegate.get();
-      if (cb != null) {
-        cb.onError(id, e);
-      } else {
-        final RuntimeException ex = new OperationCanceledException("Abandoned error");
-        ex.initCause(e);
-        throw ex;
-      }
+        final void onError(Identifier id, Exception e) {
+            final Callback cb = delegate.get();
+            if (cb != null) {
+                cb.onError(id, e);
+            } else {
+                final RuntimeException ex = new OperationCanceledException("Abandoned error");
+                ex.initCause(e);
+                throw ex;
+            }
+        }
     }
 
     final void onScanFailed() {
@@ -114,128 +108,131 @@ public final class AsyncScanner {
     }
   }
 
-  private void post(Callback callback) {
-    final CallbackWrapper cb = new CallbackWrapper(callback);
-    executor.execute(new Runnable() {
-      @Override
-      public void run() {
-        Log.d(TAG, "Worker(%h): started", this);
+    private void post(Callback callback) {
+        final CallbackWrapper cb = new CallbackWrapper(callback);
+        executor.execute(
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        Log.d(TAG, "Worker(%h): started", this);
         boolean finished = false;
         try {
           finished = scan(cb);
         } finally {
           if (finished) {
-            Log.d(TAG, "Worker(%h): finished", this);
-          } else {
+                            Log.d(TAG, "Worker(%h): finished", this);
+                        } else {
             // Abnormal exit never reaches the queue limiter; unblock the consumer explicitly
             callback.onScanFailed();
-            Log.d(TAG, "Worker(%h): dead", this);
-          }
+                            Log.d(TAG, "Worker(%h): dead", this);
+                        }
+                        }
+                    }
+                });
+    }
+
+    private static boolean scan(CallbackWrapper cb) {
+        try {
+            for (; ; ) {
+                final VfsFile file = cb.getNextFile();
+                if (file != null) {
+                    scan(file, cb);
+                } else {
+                    break;
+                }
+            }
+            return true;
+        } catch (OperationCanceledException c) {
+            // Do not log anything here
+            return false;
+        } catch (Exception e) {
+            Log.w(TAG, e, "Stopped scanning");
+            return false;
         }
-      }
-    });
-  }
+    }
 
-  private static boolean scan(CallbackWrapper cb) {
-    try {
-      for (; ; ) {
-        final VfsFile file = cb.getNextFile();
-        if (file != null) {
-          scan(file, cb);
-        } else {
-          break;
+    private static void scan(VfsFile file, final CallbackWrapper cb) {
+        Scanner.analyzeFile(
+                file,
+                new Scanner.Callback() {
+                    @Override
+                    public void onModule(Identifier id, Module module) {
+                        final FileItem item = new FileItem(id, module);
+                        cb.onItem(item);
+                    }
+
+                    @Override
+                    public void onError(Identifier id, Exception e) {
+                        cb.onError(id, e);
+                    }
+                });
+    }
+
+    static class FileItem implements PlayableItem {
+
+        private static final String EMPTY_STRING = "";
+        private final Uri id;
+        private final Identifier dataId;
+        private final Module module;
+
+        FileItem(Identifier id, Module module) {
+            this.module = module;
+            this.id = id.getFullLocation();
+            this.dataId = id;
         }
-      }
-      return true;
-    } catch (OperationCanceledException c) {
-      // Do not log anything here
-      return false;
-    } catch (Exception e) {
-      Log.w(TAG, e, "Stopped scanning");
-      return false;
-    }
-  }
 
-  private static void scan(VfsFile file, final CallbackWrapper cb) {
-    Scanner.analyzeFile(file, new Scanner.Callback() {
-      @Override
-      public void onModule(Identifier id, Module module) {
-        final FileItem item = new FileItem(id, module);
-        cb.onItem(item);
-      }
+        @Override
+        public Uri getId() {
+            return id;
+        }
 
-      @Override
-      public void onError(Identifier id, Exception e) {
-        cb.onError(id, e);
-      }
-    });
-  }
+        @Override
+        public Identifier getDataId() {
+            return dataId;
+        }
 
-  static class FileItem implements PlayableItem {
+        @Override
+        public String getTitle() {
+            return module.getProperty(ModuleAttributes.TITLE, EMPTY_STRING);
+        }
 
-    private static final String EMPTY_STRING = "";
-    private final Uri id;
-    private final Identifier dataId;
-    private final Module module;
+        @Override
+        public String getAuthor() {
+            return module.getProperty(ModuleAttributes.AUTHOR, EMPTY_STRING);
+        }
 
-    FileItem(Identifier id, Module module) {
-      this.module = module;
-      this.id = id.getFullLocation();
-      this.dataId = id;
-    }
+        @Override
+        public String getProgram() {
+            return module.getProperty(ModuleAttributes.PROGRAM, EMPTY_STRING);
+        }
 
-    @Override
-    public Uri getId() {
-      return id;
-    }
+        @Override
+        public String getComment() {
+            return module.getProperty(ModuleAttributes.COMMENT, EMPTY_STRING);
+        }
 
-    @Override
-    public Identifier getDataId() {
-      return dataId;
-    }
+        @Override
+        public String getStrings() {
+            return module.getProperty(ModuleAttributes.STRINGS, EMPTY_STRING);
+        }
 
-    @Override
-    public String getTitle() {
-      return module.getProperty(ModuleAttributes.TITLE, EMPTY_STRING);
+        @Override
+        public TimeStamp getDuration() {
+            return module.getDuration();
+        }
+
+        @Override
+        public long getSize() {
+            return module.getProperty(ModuleAttributes.SIZE, 0);
+        }
+
+        @Override
+        public Module getModule() {
+            return module;
+        }
     }
 
-    @Override
-    public String getAuthor() {
-      return module.getProperty(ModuleAttributes.AUTHOR, EMPTY_STRING);
+    private static class Holder {
+        static final AsyncScanner INSTANCE = new AsyncScanner();
     }
-
-    @Override
-    public String getProgram() {
-      return module.getProperty(ModuleAttributes.PROGRAM, EMPTY_STRING);
-    }
-
-    @Override
-    public String getComment() {
-      return module.getProperty(ModuleAttributes.COMMENT, EMPTY_STRING);
-    }
-
-    @Override
-    public String getStrings() {
-      return module.getProperty(ModuleAttributes.STRINGS, EMPTY_STRING);
-    }
-
-    @Override
-    public TimeStamp getDuration() {
-      return module.getDuration();
-    }
-
-    @Override
-    public long getSize() {
-      return module.getProperty(ModuleAttributes.SIZE, 0);
-    }
-
-    @Override
-    public Module getModule() {
-      return module;
-    }
-  }
-
-  private static class Holder {
-    static final AsyncScanner INSTANCE = new AsyncScanner();
-  }
 }

@@ -176,6 +176,7 @@ class MainService : MediaBrowserServiceCompat() {
         val COMMAND_SET_CURRENT_PARAMETERS = "$TAG.COMMAND_SET_CURRENT_PARAMETERS"
 
         @JvmStatic
-        fun createIntent(ctx: Context, action: String?) = Intent(ctx, MainService::class.java).setAction(action)
+        fun createIntent(ctx: Context, action: String?) =
+            Intent(ctx, MainService::class.java).setAction(action)
     }
 }

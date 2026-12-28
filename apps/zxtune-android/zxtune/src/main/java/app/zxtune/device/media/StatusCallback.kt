@@ -139,23 +139,22 @@ internal class StatusCallback private constructor(
         LOG.w(e) { "onItemChanged()" }
     }
 
-    private fun fillObjectUrls(
-        dataId: Identifier,
-        builder: MediaMetadataCompat.Builder
-    ): Uri? = with(builder) {
-        try {
-            val obj = Vfs.resolve(dataId.dataLocation)
-            putNonEmptyString(VfsExtensions.SHARE_URL, obj.shareUrl)
-            coverartClient.getMediaUris(dataId)?.let { uris ->
-                var preferableResult: Uri? = null
-                for (key in arrayOf(
-                    MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI,
-                    MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI,
-                    MediaMetadataCompat.METADATA_KEY_ART_URI
-                )) {
-                    uris.getParcelableCompat<Uri>(key)?.let {
-                        preferableResult = it
-                        putString(key, it.toString())
+    private fun fillObjectUrls(dataId: Identifier, builder: MediaMetadataCompat.Builder): Uri? =
+        with(builder) {
+            try {
+                val obj = Vfs.resolve(dataId.dataLocation)
+                putNonEmptyString(VfsExtensions.SHARE_URL, obj.shareUrl)
+                coverartClient.getMediaUris(dataId)?.let { uris ->
+                    var preferableResult: Uri? = null
+                    for (key in arrayOf(
+                        MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI,
+                        MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI,
+                        MediaMetadataCompat.METADATA_KEY_ART_URI
+                    )) {
+                        uris.getParcelableCompat<Uri>(key)?.let {
+                            preferableResult = it
+                            putString(key, it.toString())
+                        }
                     }
                 }
                 return preferableResult
@@ -200,13 +199,10 @@ internal class StatusCallback private constructor(
         private val ACTIONS = PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SET_REPEAT_MODE or PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE
 
         @JvmStatic
-        fun subscribe(
-            ctx: Context,
-            svc: PlaybackService,
-            session: MediaSessionCompat
-        ) = StatusCallback(ctx, svc.playbackControl, session).also {
-            it.publishModes()
-            it.subscription = svc.subscribe(it)
+        fun subscribe(ctx: Context, svc: PlaybackService, session: MediaSessionCompat) =
+            StatusCallback(ctx, svc.playbackControl, session).also {
+                it.publishModes()
+                it.subscription = svc.subscribe(it)
         }
     }
 }

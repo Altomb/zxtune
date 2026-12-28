@@ -6,7 +6,9 @@ import app.zxtune.TimeStamp
 /**
  * Player interface
  */
-interface Player : PropertiesContainer, Releaseable {
+interface Player :
+    PropertiesContainer,
+    Releaseable {
     /**
      * @return Position
      */
@@ -16,10 +18,10 @@ interface Player : PropertiesContainer, Releaseable {
     var position: TimeStamp
 
     /**
-     * @param levels Array of levels to store
-     * @return Count of actually stored entries
+     * Fills [levels] with logarithmic spectrum levels (0..100) for a live player.
+     * An invalid or released handle leaves the buffer unchanged.
      */
-    fun analyze(levels: ByteArray): Int
+    fun analyze(levels: ByteArray)
 
     /**
      * Render next result.length bytes of sound data

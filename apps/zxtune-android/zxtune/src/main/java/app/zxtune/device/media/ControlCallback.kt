@@ -39,24 +39,9 @@ internal class ControlCallback(
 
     override fun onStop() = ctrl.stop()
 
-    override fun onSkipToPrevious() {
-        LOG.d { "skipToPrevious requested" }
-        ctrl.prev()
-    }
+    override fun onSkipToPrevious() = ctrl.prev()
 
-    override fun onSkipToNext() {
-        LOG.d { "skipToNext requested" }
-        ctrl.next()
-    }
-
-    override fun onSkipToQueueItem(id: Long) {
-        LOG.d { "skipToQueueItem requested: $id" }
-    }
-
-    override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
-        LOG.d { "media button: ${mediaButtonEvent.action} ${mediaButtonEvent.extras}" }
-        return super.onMediaButtonEvent(mediaButtonEvent)
-    }
+    override fun onSkipToNext() = ctrl.next()
 
     override fun onSeekTo(ms: Long) {
         try {
@@ -88,26 +73,27 @@ internal class ControlCallback(
         else -> Unit
     }
 
-    override fun onCommand(command: String?, extras: Bundle?, cb: ResultReceiver?) = when (command) {
-        MainService.COMMAND_SET_CURRENT_PARAMETERS -> ifNotNulls(
-            extras,
-            svc.playbackProperties
-        ) { data, props ->
-            setProperties(data, props)
-            cb?.send(0, data)
-        } ?: cb?.send(-1, null) ?: Unit
+    override fun onCommand(command: String?, extras: Bundle?, cb: ResultReceiver?) =
+        when (command) {
+            MainService.COMMAND_SET_CURRENT_PARAMETERS -> ifNotNulls(
+                extras,
+                svc.playbackProperties
+            ) { data, props ->
+                setProperties(data, props)
+                cb?.send(0, data)
+            } ?: cb?.send(-1, null) ?: Unit
 
-        MainService.COMMAND_GET_CURRENT_PARAMETERS -> ifNotNulls(
-            extras,
-            svc.playbackProperties,
-            cb
-        ) { query, props, receiver ->
-            getProperties(props, query)
-            receiver.send(0, query)
-        } ?: cb?.send(-1, null) ?: Unit
+            MainService.COMMAND_GET_CURRENT_PARAMETERS -> ifNotNulls(
+                extras,
+                svc.playbackProperties,
+                cb
+            ) { query, props, receiver ->
+                getProperties(props, query)
+                receiver.send(0, query)
+            } ?: cb?.send(-1, null) ?: Unit
 
-        else -> Unit
-    }
+            else -> Unit
+        }
 
     private fun addCurrent() = svc.nowPlaying.takeIf { it !== PlayableItemStub.instance() }?.let {
         ScanService.add(ctx, it)
@@ -157,36 +143,39 @@ internal class ControlCallback(
     companion object {
         private val LOG = Logger(ControlCallback::class.java.name)
 
-        private fun setProperties(src: Bundle, props: PropertiesModifier) = with(RawPropertiesAdapter(props)) {
-            src.keySet().forEach { key ->
-                src.getUntyped(key)?.let {
-                    LOG.d { "set prop[$key]=$it" }
-                    setProperty(key, it)
+        private fun setProperties(src: Bundle, props: PropertiesModifier) =
+            with(RawPropertiesAdapter(props)) {
+                src.keySet().forEach { key ->
+                    src.getUntyped(key)?.let {
+                        LOG.d { "set prop[$key]=$it" }
+                        setProperty(key, it)
+                    }
                 }
             }
-        }
 
-        private fun getProperties(src: PropertiesAccessor, data: Bundle) = data.keySet().forEach { key ->
-            copyProperty(src, key, data)
-        }
-
-        private fun copyProperty(src: PropertiesAccessor, key: String, data: Bundle) = when (val obj = data.getUntyped(key)) {
-            is String -> src.getProperty(key, obj).let {
-                LOG.d { "get prop[$key, $obj]=$it" }
-                data.putString(key, it)
+        private fun getProperties(src: PropertiesAccessor, data: Bundle) =
+            data.keySet().forEach { key ->
+                copyProperty(src, key, data)
             }
 
-            is Long -> src.getProperty(key, obj).let {
-                LOG.d { "get prop[$key, $obj]=$it" }
-                data.putLong(key, it)
-            }
+        private fun copyProperty(src: PropertiesAccessor, key: String, data: Bundle) =
+            when (val obj = data.getUntyped(key)) {
+                is String -> src.getProperty(key, obj).let {
+                    LOG.d { "get prop[$key, $obj]=$it" }
+                    data.putString(key, it)
+                }
 
-            is Int -> src.getProperty(key, obj.toLong()).let {
-                LOG.d { "get prop[$key, $obj]=$it" }
-                data.putInt(key, it.toInt())
-            }
+                is Long -> src.getProperty(key, obj).let {
+                    LOG.d { "get prop[$key, $obj]=$it" }
+                    data.putLong(key, it)
+                }
 
-            else -> Unit
-        }
+                is Int -> src.getProperty(key, obj.toLong()).let {
+                    LOG.d { "get prop[$key, $obj]=$it" }
+                    data.putInt(key, it.toInt())
+                }
+
+                else -> Unit
+            }
     }
 }
